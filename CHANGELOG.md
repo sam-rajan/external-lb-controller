@@ -7,6 +7,31 @@ may include breaking changes.
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
+### Added
+- `service.beta.kubernetes.io/aws-load-balancer-additional-resource-tags`
+  annotation: comma-separated `key=value` tags applied to the load balancer at
+  creation and reconciled on update. The controller-owned `external-lb.io/service`
+  tag cannot be overridden, and tags removed from the annotation are removed from
+  the load balancer.
+
+### Changed
+- The `type` annotation (`nlb`/`alb`) is now immutable once set; the webhook
+  rejects changing it, because AWS cannot convert a load balancer's type in place.
+  **Breaking:** updates that previously changed `type` in place are now rejected —
+  delete and recreate the Service instead.
+- Updated dependencies: the AWS SDK group, Ginkgo, Gomega, the OpenTelemetry OTLP
+  trace exporters, the Go toolchain (1.27), and `actions/setup-go`.
+
+### Fixed
+- Load balancer deletion no longer orphans target groups or the managed security
+  group when the load balancer was already gone (for example after a controller
+  restart mid-deletion); cleanup is now idempotent and keyed off the owner tag.
+- Security group deletion no longer blocks the reconcile worker for minutes while
+  the load balancer's network interfaces detach; it returns on `DependencyViolation`
+  so the controller requeues with backoff instead of sleeping in-call.
+
 ## [0.1.0] - 2026-11-17
 
 ### Added
@@ -29,5 +54,6 @@ may include breaking changes.
   Releases on `v*` tags.
 - README, `docs/operations.md`, and community files.
 
-[Unreleased]: https://github.com/sam-rajan/external-lb-controller/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/sam-rajan/external-lb-controller/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/sam-rajan/external-lb-controller/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/sam-rajan/external-lb-controller/releases/tag/v0.1.0
