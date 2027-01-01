@@ -22,6 +22,7 @@ const (
 	annotationSSLPorts       = "service.beta.kubernetes.io/aws-load-balancer-ssl-ports"
 	annotationTargetType     = "service.beta.kubernetes.io/aws-load-balancer-target-type"
 	annotationLBAttributes   = "service.beta.kubernetes.io/aws-load-balancer-attributes"
+	annotationAdditionalTags = "service.beta.kubernetes.io/aws-load-balancer-additional-resource-tags"
 
 	annotationHealthCheckProtocol        = "service.beta.kubernetes.io/aws-load-balancer-healthcheck-protocol"
 	annotationHealthCheckPort            = "service.beta.kubernetes.io/aws-load-balancer-healthcheck-port"

@@ -72,6 +72,90 @@ func parseLBAttributes(v string) []types.LoadBalancerAttribute {
 	return attrs
 }
 
+// parseTags parses the additional-resource-tags annotation (comma-separated
+// key=value pairs) into ELBv2 tags. The controller-owned owner tag cannot be
+// overridden, and duplicate or empty keys are dropped.
+func parseTags(v string) []types.Tag {
+	var tags []types.Tag
+	seen := make(map[string]struct{})
+	for _, kv := range splitCSV(v) {
+		k, val, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		key := strings.TrimSpace(k)
+		if key == "" || key == tagOwnerKey {
+			continue
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		tags = append(tags, types.Tag{
+			Key:   aws.String(key),
+			Value: aws.String(strings.TrimSpace(val)),
+		})
+	}
+	return tags
+}
+
+// reconcileTags makes the load balancer's user-managed tags match the
+// additional-resource-tags annotation: it adds or updates tags listed there and
+// removes any other tag, except the controller-owned owner tag, which is left
+// untouched.
+func (p *elbProvider) reconcileTags(ctx context.Context, lbARN string, svc *corev1.Service) error {
+	desired := make(map[string]string)
+	for _, t := range parseTags(svc.Annotations[annotationAdditionalTags]) {
+		desired[aws.ToString(t.Key)] = aws.ToString(t.Value)
+	}
+
+	tagDescriptions, err := p.describeTags(ctx, []string{lbARN})
+	if err != nil {
+		return err
+	}
+	current := make(map[string]string)
+	for _, td := range tagDescriptions {
+		for _, t := range td.Tags {
+			current[aws.ToString(t.Key)] = aws.ToString(t.Value)
+		}
+	}
+
+	var toSet []types.Tag
+	for k, v := range desired {
+		if cur, ok := current[k]; !ok || cur != v {
+			toSet = append(toSet, types.Tag{Key: aws.String(k), Value: aws.String(v)})
+		}
+	}
+
+	var toRemove []string
+	for k := range current {
+		if k == tagOwnerKey {
+			continue
+		}
+		if _, ok := desired[k]; !ok {
+			toRemove = append(toRemove, k)
+		}
+	}
+
+	if len(toRemove) > 0 {
+		if _, err := p.elb.RemoveTags(ctx, &elbv2.RemoveTagsInput{
+			ResourceArns: []string{lbARN},
+			TagKeys:      toRemove,
+		}); err != nil {
+			return err
+		}
+	}
+	if len(toSet) > 0 {
+		if _, err := p.elb.AddTags(ctx, &elbv2.AddTagsInput{
+			ResourceArns: []string{lbARN},
+			Tags:         toSet,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (p *elbProvider) reconcileTargetGroupHealthCheck(ctx context.Context, tgARN string, svc *corev1.Service) error {
 	input := &elbv2.ModifyTargetGroupInput{TargetGroupArn: aws.String(tgARN)}
 	var changed bool

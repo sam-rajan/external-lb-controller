@@ -84,6 +84,7 @@ names. All are optional.
 | `ssl-cert` | comma-separated ACM certificate ARNs | none | The first ARN is the default certificate |
 | `ssl-ports` | comma-separated ports, or `*` | all ports | Only used when `ssl-cert` is set |
 | `attributes` | comma-separated `key=value` ELBv2 load balancer attributes | none | e.g. `load_balancing.cross_zone.enabled=true` |
+| `additional-resource-tags` | comma-separated `key=value` tags | none | Tags applied to the load balancer, reconciled on update. The controller-owned `external-lb.io/service` tag cannot be overridden; tags removed from the annotation are removed from the load balancer |
 | `healthcheck-protocol` | | ELBv2 default | Target group health check |
 | `healthcheck-port` | | ELBv2 default | |
 | `healthcheck-path` | | ELBv2 default | |

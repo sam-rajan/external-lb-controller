@@ -38,6 +38,10 @@ func (p *elbProvider) EnsureLB(ctx context.Context, svc *corev1.Service, epSlice
 		return "", fmt.Errorf("reconcile load balancer attributes: %w", err)
 	}
 
+	if err := p.reconcileTags(ctx, aws.ToString(elb.LoadBalancerArn), svc); err != nil {
+		return "", fmt.Errorf("reconcile tags: %w", err)
+	}
+
 	targets, targetPort, err := p.resolveTargets(ctx, svc, epSlices)
 	if err != nil {
 		return "", fmt.Errorf("resolve targets: %w", err)
@@ -128,13 +132,16 @@ func (p *elbProvider) createLoadBalancer(ctx context.Context, svc *corev1.Servic
 		sgIDs = []string{sgID}
 	}
 
+	tags := []types.Tag{{Key: aws.String(tagOwnerKey), Value: aws.String(ownerTag)}}
+	tags = append(tags, parseTags(svc.Annotations[annotationAdditionalTags])...)
+
 	out, err := p.elb.CreateLoadBalancer(ctx, &elbv2.CreateLoadBalancerInput{
 		Name:           aws.String(loadBalancerName(svc)),
 		Subnets:        subnetIDs,
 		SecurityGroups: sgIDs,
 		Scheme:         loadBalancerScheme(svc),
 		Type:           loadBalancerType(svc),
-		Tags:           []types.Tag{{Key: aws.String(tagOwnerKey), Value: aws.String(ownerTag)}},
+		Tags:           tags,
 	})
 	if err != nil {
 		return nil, err
