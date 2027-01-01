@@ -132,8 +132,10 @@ func (p *elbProvider) createLoadBalancer(ctx context.Context, svc *corev1.Servic
 		sgIDs = []string{sgID}
 	}
 
-	tags := []types.Tag{{Key: aws.String(tagOwnerKey), Value: aws.String(ownerTag)}}
-	tags = append(tags, parseTags(svc.Annotations[annotationAdditionalTags])...)
+	extraTags := parseTags(svc.Annotations[annotationAdditionalTags])
+	tags := make([]types.Tag, 0, 1+len(extraTags))
+	tags = append(tags, types.Tag{Key: aws.String(tagOwnerKey), Value: aws.String(ownerTag)})
+	tags = append(tags, extraTags...)
 
 	out, err := p.elb.CreateLoadBalancer(ctx, &elbv2.CreateLoadBalancerInput{
 		Name:           aws.String(loadBalancerName(svc)),
