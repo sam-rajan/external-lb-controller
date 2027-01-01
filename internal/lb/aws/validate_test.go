@@ -50,9 +50,10 @@ func TestValidateAnnotationImmutability(t *testing.T) {
 	}{
 		{"unchanged", map[string]string{annotationScheme: "internal"}, map[string]string{annotationScheme: "internal"}, 0},
 		{"scheme changed", map[string]string{annotationScheme: "internal"}, map[string]string{annotationScheme: "internet-facing"}, 1},
+		{"type changed", map[string]string{annotationLBType: "nlb"}, map[string]string{annotationLBType: "alb"}, 1},
 		{"name added", nil, map[string]string{annotationLBName: "x"}, 1},
 		{"target type removed", map[string]string{annotationTargetType: "ip"}, nil, 1},
-		{"all three changed", nil, map[string]string{annotationScheme: "internal", annotationLBName: "x", annotationTargetType: "ip"}, 3},
+		{"all four changed", nil, map[string]string{annotationScheme: "internal", annotationLBType: "alb", annotationLBName: "x", annotationTargetType: "ip"}, 4},
 		{"mutable annotation changes freely",
 			map[string]string{annotationSSLCert: "a"}, map[string]string{annotationSSLCert: "b", annotationSubnets: "s"}, 0},
 	}

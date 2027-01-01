@@ -16,7 +16,7 @@ func init() {
 
 // immutableAnnotations cannot be changed in place on an existing load balancer or target group,
 // so an edit would silently do nothing.
-var immutableAnnotations = []string{annotationScheme, annotationLBName, annotationTargetType}
+var immutableAnnotations = []string{annotationScheme, annotationLBType, annotationLBName, annotationTargetType}
 
 func validateAnnotationImmutability(oldSvc, newSvc *corev1.Service) []string {
 	var errs []string

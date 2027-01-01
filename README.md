@@ -75,7 +75,7 @@ names. All are optional.
 
 | Annotation suffix | Values | Default | Notes |
 |---|---|---|---|
-| `type` | `nlb`, `alb` | `nlb` | |
+| `type` | `nlb`, `alb` | `nlb` | Immutable once set (AWS can't convert a load balancer's type in place; delete and recreate the Service instead) |
 | `scheme` | `internet-facing`, `internal` | `internet-facing` | Immutable once set |
 | `name` | 1-32 chars, alphanumeric/hyphen, not starting or ending with a hyphen | `<namespace>-<name>` | Immutable once set. A `-lb` suffix is appended if missing |
 | `target-type` | `instance`, `ip` | `instance` | Immutable once set |
@@ -109,7 +109,7 @@ The webhook (`failurePolicy: Fail`) checks Services with
 - `spec.type` must be `LoadBalancer`.
 - `spec.ports` must not be empty, and every port must use `TCP`.
 - `type`, `scheme`, `name` and `target-type` annotations must hold valid values.
-- `spec.loadBalancerClass`, and the `scheme`, `name` and `target-type`
+- `spec.loadBalancerClass`, and the `type`, `scheme`, `name` and `target-type`
   annotations, cannot be changed once set.
 
 ### Subnet discovery
