@@ -111,6 +111,27 @@ func TestParseLBAttributes(t *testing.T) {
 	}
 }
 
+func TestParseTags(t *testing.T) {
+	got := parseTags(" env = prod , team=payments, bogus ,dup=a,dup=b, " + tagOwnerKey + "=hijack,=novalue")
+	if len(got) != 3 {
+		t.Fatalf("got %d tags, want 3: %v", len(got), got)
+	}
+	if *got[0].Key != "env" || *got[0].Value != "prod" {
+		t.Errorf("tag[0] = %s=%s", *got[0].Key, *got[0].Value)
+	}
+	if *got[1].Key != "team" || *got[1].Value != "payments" {
+		t.Errorf("tag[1] = %s=%s", *got[1].Key, *got[1].Value)
+	}
+	// Duplicate keys keep the first value; the owner tag, the malformed "bogus"
+	// entry, and the empty key are all dropped.
+	if *got[2].Key != "dup" || *got[2].Value != "a" {
+		t.Errorf("tag[2] = %s=%s", *got[2].Key, *got[2].Value)
+	}
+	if got := parseTags(""); len(got) != 0 {
+		t.Errorf("empty input produced %v", got)
+	}
+}
+
 func TestHealthCheckInt32(t *testing.T) {
 	const key = annotationHealthCheckIntervalSeconds
 	if v, err := healthCheckInt32(svcWith(nil), key); err != nil || v != nil {

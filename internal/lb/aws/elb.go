@@ -38,6 +38,10 @@ func (p *elbProvider) EnsureLB(ctx context.Context, svc *corev1.Service, epSlice
 		return "", fmt.Errorf("reconcile load balancer attributes: %w", err)
 	}
 
+	if err := p.reconcileTags(ctx, aws.ToString(elb.LoadBalancerArn), svc); err != nil {
+		return "", fmt.Errorf("reconcile tags: %w", err)
+	}
+
 	targets, targetPort, err := p.resolveTargets(ctx, svc, epSlices)
 	if err != nil {
 		return "", fmt.Errorf("resolve targets: %w", err)
@@ -128,13 +132,16 @@ func (p *elbProvider) createLoadBalancer(ctx context.Context, svc *corev1.Servic
 		sgIDs = []string{sgID}
 	}
 
+	tags := []types.Tag{{Key: aws.String(tagOwnerKey), Value: aws.String(ownerTag)}}
+	tags = append(tags, parseTags(svc.Annotations[annotationAdditionalTags])...)
+
 	out, err := p.elb.CreateLoadBalancer(ctx, &elbv2.CreateLoadBalancerInput{
 		Name:           aws.String(loadBalancerName(svc)),
 		Subnets:        subnetIDs,
 		SecurityGroups: sgIDs,
 		Scheme:         loadBalancerScheme(svc),
 		Type:           loadBalancerType(svc),
-		Tags:           []types.Tag{{Key: aws.String(tagOwnerKey), Value: aws.String(ownerTag)}},
+		Tags:           tags,
 	})
 	if err != nil {
 		return nil, err
@@ -149,43 +156,45 @@ func (p *elbProvider) DeleteLB(ctx context.Context, svc *corev1.Service) error {
 	if err != nil {
 		return fmt.Errorf("find load balancer: %w", err)
 	}
-	if elb == nil {
-		return nil
-	}
 
-	// Delete listeners first (required before deleting the load balancer).
-	var listeners []types.Listener
-	listenersPaginator := elbv2.NewDescribeListenersPaginator(p.elb, &elbv2.DescribeListenersInput{
-		LoadBalancerArn: elb.LoadBalancerArn,
-	})
-	for listenersPaginator.HasMorePages() {
-		page, err := listenersPaginator.NextPage(ctx)
-		if err != nil {
-			return fmt.Errorf("describe listeners: %w", err)
+	// Delete the load balancer (and its listeners) when it still exists. Cleanup continues even
+	// when the load balancer is already gone, so the target groups and managed security group are
+	// not orphaned if an earlier delete pass was interrupted (for example by a controller restart).
+	if elb != nil {
+		// Delete listeners first (required before deleting the load balancer).
+		var listeners []types.Listener
+		listenersPaginator := elbv2.NewDescribeListenersPaginator(p.elb, &elbv2.DescribeListenersInput{
+			LoadBalancerArn: elb.LoadBalancerArn,
+		})
+		for listenersPaginator.HasMorePages() {
+			page, err := listenersPaginator.NextPage(ctx)
+			if err != nil {
+				return fmt.Errorf("describe listeners: %w", err)
+			}
+			listeners = append(listeners, page.Listeners...)
 		}
-		listeners = append(listeners, page.Listeners...)
-	}
-	for _, l := range listeners {
-		if _, err := p.elb.DeleteListener(ctx, &elbv2.DeleteListenerInput{
-			ListenerArn: l.ListenerArn,
+		for _, l := range listeners {
+			if _, err := p.elb.DeleteListener(ctx, &elbv2.DeleteListenerInput{
+				ListenerArn: l.ListenerArn,
+			}); err != nil {
+				return fmt.Errorf("delete listener %s: %w", aws.ToString(l.ListenerArn), err)
+			}
+		}
+
+		if _, err := p.elb.DeleteLoadBalancer(ctx, &elbv2.DeleteLoadBalancerInput{
+			LoadBalancerArn: elb.LoadBalancerArn,
 		}); err != nil {
-			return fmt.Errorf("delete listener %s: %w", aws.ToString(l.ListenerArn), err)
+			return fmt.Errorf("delete load balancer: %w", err)
 		}
-	}
 
-	if _, err := p.elb.DeleteLoadBalancer(ctx, &elbv2.DeleteLoadBalancerInput{
-		LoadBalancerArn: elb.LoadBalancerArn,
-	}); err != nil {
-		return fmt.Errorf("delete load balancer: %w", err)
-	}
-
-	// AWS deletes load balancers asynchronously; wait, because the security group and target
-	// groups cannot be removed while the load balancer still references them.
-	waiter := elbv2.NewLoadBalancersDeletedWaiter(p.elb)
-	if err := waiter.Wait(ctx, &elbv2.DescribeLoadBalancersInput{
-		LoadBalancerArns: []string{aws.ToString(elb.LoadBalancerArn)},
-	}, 5*time.Minute); err != nil {
-		return fmt.Errorf("wait for load balancer deletion: %w", err)
+		// AWS deletes load balancers asynchronously; wait, because the security group and target
+		// groups cannot be removed while the load balancer still references them.
+		waiter := elbv2.NewLoadBalancersDeletedWaiter(p.elb)
+		if err := waiter.Wait(ctx, &elbv2.DescribeLoadBalancersInput{
+			LoadBalancerArns: []string{aws.ToString(elb.LoadBalancerArn)},
+		}, 5*time.Minute); err != nil {
+			return fmt.Errorf("wait for load balancer deletion: %w", err)
+		}
 	}
 
 	// Delete target groups after the load balancer (they cannot be deleted while in use).
@@ -201,7 +210,7 @@ func (p *elbProvider) DeleteLB(ctx context.Context, svc *corev1.Service) error {
 		}
 	}
 
-	if err := p.deleteMangedSecurityGroup(ctx, ownerTag, elb); err != nil {
+	if err := p.deleteManagedSecurityGroup(ctx, ownerTag); err != nil {
 		return fmt.Errorf("delete managed security group: %w", err)
 	}
 

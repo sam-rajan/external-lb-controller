@@ -75,7 +75,7 @@ names. All are optional.
 
 | Annotation suffix | Values | Default | Notes |
 |---|---|---|---|
-| `type` | `nlb`, `alb` | `nlb` | |
+| `type` | `nlb`, `alb` | `nlb` | Immutable once set (AWS can't convert a load balancer's type in place; delete and recreate the Service instead) |
 | `scheme` | `internet-facing`, `internal` | `internet-facing` | Immutable once set |
 | `name` | 1-32 chars, alphanumeric/hyphen, not starting or ending with a hyphen | `<namespace>-<name>` | Immutable once set. A `-lb` suffix is appended if missing |
 | `target-type` | `instance`, `ip` | `instance` | Immutable once set |
@@ -84,6 +84,7 @@ names. All are optional.
 | `ssl-cert` | comma-separated ACM certificate ARNs | none | The first ARN is the default certificate |
 | `ssl-ports` | comma-separated ports, or `*` | all ports | Only used when `ssl-cert` is set |
 | `attributes` | comma-separated `key=value` ELBv2 load balancer attributes | none | e.g. `load_balancing.cross_zone.enabled=true` |
+| `additional-resource-tags` | comma-separated `key=value` tags | none | Tags applied to the load balancer, reconciled on update. The controller-owned `external-lb.io/service` tag cannot be overridden; tags removed from the annotation are removed from the load balancer |
 | `healthcheck-protocol` | | ELBv2 default | Target group health check |
 | `healthcheck-port` | | ELBv2 default | |
 | `healthcheck-path` | | ELBv2 default | |
@@ -108,7 +109,7 @@ The webhook (`failurePolicy: Fail`) checks Services with
 - `spec.type` must be `LoadBalancer`.
 - `spec.ports` must not be empty, and every port must use `TCP`.
 - `type`, `scheme`, `name` and `target-type` annotations must hold valid values.
-- `spec.loadBalancerClass`, and the `scheme`, `name` and `target-type`
+- `spec.loadBalancerClass`, and the `type`, `scheme`, `name` and `target-type`
   annotations, cannot be changed once set.
 
 ### Subnet discovery

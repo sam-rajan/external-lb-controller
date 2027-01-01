@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	corev1 "k8s.io/api/core/v1"
 )
 
@@ -140,25 +138,14 @@ func tcpIpPermission(port int32, ranges []ec2types.IpRange) ec2types.IpPermissio
 	}
 }
 
-func (p *elbProvider) deleteMangedSecurityGroup(ctx context.Context, ownerTag string, elb *types.LoadBalancer) error {
-	vpcID := ""
-	for _, az := range elb.AvailabilityZones {
-		if az.SubnetId != nil {
-			id, err := p.vpcIDFromSubnet(ctx, *az.SubnetId)
-			if err == nil {
-				vpcID = id
-				break
-			}
-		}
-	}
-	if vpcID == "" {
-		return nil
-	}
-
+// deleteManagedSecurityGroup deletes the security group the controller created for the service.
+// It is found by owner tag alone, without reference to the load balancer, so cleanup still works
+// when the load balancer has already been deleted (for example when an earlier delete pass was
+// interrupted).
+func (p *elbProvider) deleteManagedSecurityGroup(ctx context.Context, ownerTag string) error {
 	var sgs []ec2types.SecurityGroup
 	paginator := ec2.NewDescribeSecurityGroupsPaginator(p.ec2, &ec2.DescribeSecurityGroupsInput{
 		Filters: []ec2types.Filter{
-			{Name: aws.String("vpc-id"), Values: []string{vpcID}},
 			{Name: aws.String("tag:" + tagOwnerKey), Values: []string{ownerTag}},
 		},
 	})
@@ -169,40 +156,29 @@ func (p *elbProvider) deleteMangedSecurityGroup(ctx context.Context, ownerTag st
 		}
 		sgs = append(sgs, page.SecurityGroups...)
 	}
-	if len(sgs) == 0 {
-		return nil
-	}
 
 	for _, sg := range sgs {
-		if err := p.deleteSecurityGroupWithRetry(ctx, aws.ToString(sg.GroupId)); err != nil {
+		if err := p.deleteSecurityGroup(ctx, aws.ToString(sg.GroupId)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (p *elbProvider) deleteSecurityGroupWithRetry(ctx context.Context, sgID string) error {
-	const maxAttempts = 10
-
-	var apiErr interface{ ErrorCode() string }
-	delay := 5 * time.Second
-	for range maxAttempts {
-		_, err := p.ec2.DeleteSecurityGroup(ctx, &ec2.DeleteSecurityGroupInput{
-			GroupId: aws.String(sgID),
-		})
-		if err == nil {
-			return nil
-		}
-		if errors.As(err, &apiErr) && apiErr.ErrorCode() == "DependencyViolation" {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(delay):
-				delay *= 2
-				continue
-			}
-		}
-		return err
+// deleteSecurityGroup deletes a single security group. Just after its load balancer is deleted the
+// elastic network interfaces AWS attached can take several minutes to detach, and DeleteSecurityGroup
+// fails with DependencyViolation until they do. Rather than block the reconcile worker sleeping, it
+// returns the error so the controller requeues the delete and retries it with backoff.
+func (p *elbProvider) deleteSecurityGroup(ctx context.Context, sgID string) error {
+	_, err := p.ec2.DeleteSecurityGroup(ctx, &ec2.DeleteSecurityGroupInput{
+		GroupId: aws.String(sgID),
+	})
+	if err == nil {
+		return nil
 	}
-	return fmt.Errorf("security group %s still has dependencies after %d attempts", sgID, maxAttempts)
+	var apiErr interface{ ErrorCode() string }
+	if errors.As(err, &apiErr) && apiErr.ErrorCode() == "DependencyViolation" {
+		return fmt.Errorf("security group %s still has attached dependencies (load balancer network interfaces may still be detaching), will retry: %w", sgID, err)
+	}
+	return err
 }
